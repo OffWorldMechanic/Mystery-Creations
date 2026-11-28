@@ -2446,19 +2446,4 @@ html[data-shop-theme] .hero { background: transparent; }
   .paw-divider { height: 34px; background-size: 450px 34px; }
 }
 
-/* Custom Based On Description: the default theme on load. Purple-to-lavender art (img/themes/custom.svg)
-   with a soft lavender wash instead of the cream one so text stays readable. */
-html[data-shop-theme="custom"] body::after {
-  background: linear-gradient(180deg, rgba(239, 231, 251, 0.5) 0%, rgba(239, 231, 251, 0.18) 30%, rgba(74, 35, 145, 0.04) 60%, rgba(40, 20, 80, 0.2) 100%);
-}
-html[data-shop-theme="custom"] #how,
-html[data-shop-theme="custom"] #themes,
-html[data-shop-theme="custom"] #faq,
-html[data-shop-theme="custom"] #reviews,
-html[data-shop-theme="custom"] #boxes,
-html[data-shop-theme="custom"] #contact,
-html[data-shop-theme="custom"] .compare-section,
-html[data-shop-theme="custom"] .waitlist-section {
-  background: rgba(247, 242, 253, 0.94);
-}
 #custom-field textarea { width: 100%; min-height: 84px; resize: vertical; }

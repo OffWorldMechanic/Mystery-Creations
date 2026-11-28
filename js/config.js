@@ -164,7 +164,7 @@ window.STORE_CONFIG = {
   themes: [
     {
       id: "custom",
-      image: "img/themes/custom.svg",
+      image: "img/themes/custom.webp",
       name: "Custom Based On Description",
       blurb: "Tell us what you want in your own words and we pick a surprise to fit. A short description is required.",
       accent: "#8a63d2",
