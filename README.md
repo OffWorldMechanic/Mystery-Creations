@@ -68,6 +68,8 @@ Configured in the `themes` array in `js/config.js`. Starting themes:
 - Watches
 - Pets (when this theme is chosen, a required short text field asks what the pet is; see `petType` in the Worker)
 
+**Custom Based On Description** (`custom`) is the first option and the default on load. It is not one of the 23 themes: it has its own purple and lavender background (`img/themes/custom.svg`), a required "Describe the theme you want" box (max 250 characters, sent as `customTheme`), no Payment Link, and it only checks out through the checkout Worker, which returns 400 without a description and stores it in Stripe metadata `customTheme`.
+
 ### Adding a theme later
 
 1. Open `js/config.js`.

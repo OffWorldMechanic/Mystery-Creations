@@ -96,18 +96,18 @@
   const money = (n) =>
     new Intl.NumberFormat("en-US", { style: "currency", currency: (config.stripe && config.stripe.currency) || "usd" }).format(n);
 
+  const DEFAULT_THEME_ID = "custom";
+  const CUSTOM_MAX = 250;
   const state = {
     tierId: null,
-    themeId: null
+    themeId: DEFAULT_THEME_ID
   };
 
   try {
     const saved = JSON.parse(localStorage.getItem("mc-selection") || "null");
     if (saved) {
       if (saved.tierId) state.tierId = saved.tierId;
-      if (saved.themeId && (config.themes || []).some((t) => t.id === saved.themeId)) {
-        state.themeId = saved.themeId;
-      }
+      // The theme is not restored from a previous visit: every load starts on the default theme.
     }
   } catch (_) { /* ignore */ }
 
@@ -387,16 +387,12 @@
     const select = document.getElementById("theme-select");
     if (!select) return;
     select.required = true;
-    select.innerHTML = `<option value="" disabled selected>Choose your theme</option>` +
-      (config.themes || []).map((theme) =>
-        `<option value="${escapeHtml(theme.id)}">${escapeHtml(theme.name)}</option>`
-      ).join("");
-    if (isRealThemeId(state.themeId)) {
-      select.value = state.themeId;
-    } else {
-      state.themeId = null;
-      select.value = "";
-    }
+    // The first real theme (Custom Based On Description) is the default; there is no placeholder option.
+    select.innerHTML = (config.themes || []).map((theme) =>
+      `<option value="${escapeHtml(theme.id)}">${escapeHtml(theme.name)}</option>`
+    ).join("");
+    if (!isRealThemeId(state.themeId)) state.themeId = isRealThemeId(DEFAULT_THEME_ID) ? DEFAULT_THEME_ID : null;
+    select.value = state.themeId || "";
     renderThemeHint();
   }
 
@@ -442,7 +438,7 @@
   function renderThemeOverview() {
     const root = document.getElementById("theme-overview");
     if (!root) return;
-    root.innerHTML = (config.themes || []).map((theme) => {
+    root.innerHTML = (config.themes || []).filter((t) => !t.isCustom).map((theme) => {
       const icon = ICONS[theme.icon] || ICONS.anime;
       return `
         <article class="overview-theme" style="--theme-accent: ${escapeHtml(theme.accent || "#d4b05a")}">
@@ -470,6 +466,15 @@
     return { on: true, text: text, ok: !!text, label: text };
   }
 
+  // Custom Based On Description: required free-text description (max 250 chars).
+  function customState() {
+    const theme = getTheme();
+    if (!theme || !theme.isCustom) return { on: false, text: "", ok: true, label: "" };
+    const el = document.getElementById("custom-theme");
+    const text = String((el && el.value) || "").replace(/\s+/g, " ").trim().slice(0, CUSTOM_MAX).trim();
+    return { on: true, text: text, ok: !!text, label: text };
+  }
+
   function isChecked(id) {
     const el = document.getElementById(id);
     return !!(el && el.checked);
@@ -490,9 +495,10 @@
     const giftWrap = isChecked("gift-wrap");
     const honeypot = fieldText("hp-website");
     const pet = petState();
+    const custom = customState();
     const stripe = config.stripe || {};
     if (!tier || !theme || !sel.kind) {
-      return { sel: sel, recipient: recipient, giftNote: giftNote, giftWrap: giftWrap, shipToFriend: shipToFriend, pet: pet, link: "", body: null };
+      return { sel: sel, recipient: recipient, giftNote: giftNote, giftWrap: giftWrap, shipToFriend: shipToFriend, pet: pet, custom: custom, workerOnly: false, link: "", body: null };
     }
     const ref = checkoutReference(tier, theme);
     return {
@@ -502,7 +508,10 @@
       giftWrap: giftWrap,
       shipToFriend: shipToFriend,
       pet: pet,
-      link: paymentLinkFor(sel.kind, tier.id, theme.id),
+      custom: custom,
+      // Custom has no static Payment Link: it can only check out through the checkout Worker.
+      workerOnly: !!(theme.isCustom && (stripe.checkoutEndpoint || "").trim()),
+      link: theme.isCustom ? "" : paymentLinkFor(sel.kind, tier.id, theme.id),
       body: {
         tierId: tier.id,
         themeId: theme.id,
@@ -515,6 +524,7 @@
         shipToFriend: shipToFriend,
         website: honeypot,
         petType: pet.on ? pet.text : "",
+        customTheme: custom.on ? custom.text : "",
         price: tier.price,
         priceCents: Math.round(Number(tier.price) * 100),
         currency: stripe.currency || "usd",
@@ -540,10 +550,14 @@
     const tier = sel.tier;
     const theme = sel.theme;
     const pet = packed.pet || petState();
+    const custom = packed.custom || customState();
     const petField = document.getElementById("pet-field");
     if (petField) petField.hidden = !pet.on;
     document.querySelectorAll("[data-pet-row]").forEach((el) => { el.hidden = !pet.on; });
-    const ready = !!(tier && theme && packed.link && packed.body && pet.ok);
+    const customField = document.getElementById("custom-field");
+    if (customField) customField.hidden = !custom.on;
+    document.querySelectorAll("[data-custom-row]").forEach((el) => { el.hidden = !custom.on; });
+    const ready = !!(tier && theme && (packed.link || packed.workerOnly) && packed.body && pet.ok && custom.ok);
     const setText = (selector, text) => {
       document.querySelectorAll(selector).forEach((el) => { el.textContent = text; });
     };
@@ -555,6 +569,7 @@
     setText("[data-summary-item]", itemLabel);
     setText("[data-summary-price]", tier ? money(tier.price) + (packed.giftWrap ? " + $2.00 gift wrap" : "") : "—");
     setText("[data-summary-pet]", pet.label || "Type your pet");
+    setText("[data-summary-custom]", custom.label || "Describe your theme");
     setText("[data-summary-friend]", packed.shipToFriend ? "Yes" : "No");
     setText("[data-summary-wrap]", packed.giftWrap ? "Yes (+$2.00)" : "No");
     setText("[data-summary-theme]", theme ? theme.name : "Choose a theme");
@@ -587,7 +602,8 @@
         btn.classList.remove("is-disabled");
         btn.removeAttribute("disabled");
         btn.setAttribute("aria-disabled", "false");
-        btn.setAttribute("data-checkout-href", checkoutUrl(packed.link, packed.body.clientReferenceId));
+        if (packed.link) btn.setAttribute("data-checkout-href", checkoutUrl(packed.link, packed.body.clientReferenceId));
+        else btn.removeAttribute("data-checkout-href");
       } else {
         btn.classList.add("is-disabled");
         btn.setAttribute("disabled", "disabled");
@@ -604,7 +620,9 @@
       status.textContent = "Choose a Mystery Gift price or a Mystery Box for the " + theme.name + " theme.";
     } else if (!pet.ok) {
       status.textContent = "Tell us what kind of pet you have. This is required for the Pets theme.";
-    } else if (!packed.link) {
+    } else if (!custom.ok) {
+      status.textContent = "Describe the theme you want. This is required for Custom Based On Description.";
+    } else if (!packed.link && !packed.workerOnly) {
       status.textContent = "That combination isn’t available right now. Please try another price or write us at " + config.contactEmail + ".";
     } else if (sel.kind === "gift") {
       status.textContent = "Ready: " + money(tier.price) + " " + theme.name + " Mystery Gift (one single surprise item). The description and gift note above go with this checkout. A field you left empty stays blank.";
@@ -652,6 +670,16 @@
       const status = document.getElementById("checkout-status");
       if (status) status.textContent = "Please pick a theme";
       const el = document.getElementById("theme-select");
+      if (el) {
+        el.focus();
+        if (el.scrollIntoView) el.scrollIntoView({ behavior: "smooth", block: "center" });
+      }
+      return;
+    }
+    if (packed.custom && !packed.custom.ok) {
+      const status = document.getElementById("checkout-status");
+      if (status) status.textContent = "Describe the theme you want. This is required for Custom Based On Description.";
+      const el = document.getElementById("custom-theme");
       if (el) {
         el.focus();
         if (el.scrollIntoView) el.scrollIntoView({ behavior: "smooth", block: "center" });
@@ -780,6 +808,8 @@
       if (note && typeof saved.giftNote === "string") note.value = saved.giftNote.slice(0, 100);
       const petInput = document.getElementById("pet-type");
       if (petInput && typeof saved.petType === "string") petInput.value = saved.petType.slice(0, 40);
+      const customInput = document.getElementById("custom-theme");
+      if (customInput && typeof saved.customTheme === "string") customInput.value = saved.customTheme.slice(0, CUSTOM_MAX);
       const toggle = document.getElementById("gift-toggle");
       if (toggle && (saved.shipToFriend || (note && note.value))) { toggle.checked = true; syncGiftToggle(); }
     } catch (_) { /* ignore */ }
@@ -799,7 +829,8 @@
           recipient: recipient ? recipient.value : "",
           giftNote: note ? note.value : "",
           shipToFriend: isChecked("gift-toggle"),
-          petType: (document.getElementById("pet-type") || {}).value || ""
+          petType: (document.getElementById("pet-type") || {}).value || "",
+          customTheme: (document.getElementById("custom-theme") || {}).value || ""
         }));
       } catch (_) { /* ignore */ }
       updateSummary();
@@ -843,11 +874,32 @@
           const n = document.getElementById("gift-note");
           sessionStorage.setItem("mc-notes", JSON.stringify({
             recipient: r ? r.value : "", giftNote: n ? n.value : "", shipToFriend: isChecked("gift-toggle"),
-            petType: petInput.value
+            petType: petInput.value,
+            customTheme: (document.getElementById("custom-theme") || {}).value || ""
           }));
         } catch (_) { /* ignore */ }
         updateSummary();
       });
+    }
+    const customInput = document.getElementById("custom-theme");
+    const customCount = document.getElementById("custom-theme-count");
+    if (customInput) {
+      const syncCustom = () => {
+        if (customInput.value.length > CUSTOM_MAX) customInput.value = customInput.value.slice(0, CUSTOM_MAX);
+        if (customCount) customCount.textContent = customInput.value.length + " / " + CUSTOM_MAX;
+        try {
+          const r = document.getElementById("recipient");
+          const n = document.getElementById("gift-note");
+          sessionStorage.setItem("mc-notes", JSON.stringify({
+            recipient: r ? r.value : "", giftNote: n ? n.value : "", shipToFriend: isChecked("gift-toggle"),
+            petType: (document.getElementById("pet-type") || {}).value || "",
+            customTheme: customInput.value
+          }));
+        } catch (_) { /* ignore */ }
+        updateSummary();
+      };
+      customInput.addEventListener("input", syncCustom);
+      if (customCount) customCount.textContent = customInput.value.length + " / " + CUSTOM_MAX;
     }
     const toggle = document.getElementById("gift-toggle");
     if (toggle) {
@@ -932,7 +984,7 @@
 
     const themeSelect = document.getElementById("review-theme");
     if (themeSelect) {
-      (config.themes || []).forEach((theme) => {
+      (config.themes || []).filter((t) => !t.isCustom).forEach((theme) => {
         const opt = document.createElement("option");
         opt.value = theme.name;
         opt.textContent = theme.name;
@@ -1134,6 +1186,7 @@
       "<p><strong>About them:</strong> " + escapeHtml(recipient || "Left blank") + "</p>" +
       "<p><strong>Gift note:</strong> " + escapeHtml(giftNote || "Left blank") + "</p>" +
       (saved.petType ? "<p><strong>Pet:</strong> " + escapeHtml(saved.petType) + "</p>" : "") +
+      (saved.customTheme ? "<p><strong>Theme description:</strong> " + escapeHtml(saved.customTheme) + "</p>" : "") +
       (saved.shipToFriend ? "<p><strong>Ship to a friend:</strong> Yes</p>" : "") +
       (saved.giftWrap ? "<p><strong>Gift wrap:</strong> Yes (+$2.00)</p>" : "") +
       "<p class=\"pick-reminder\">The description of the special person affects which mystery gift is picked. The gift note does not.</p>";
