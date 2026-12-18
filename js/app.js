@@ -429,7 +429,7 @@
           ${contentsNote(tier)}
           ${shippingNote(tier)}
           <p class="blurb">${escapeHtml(tier.blurb)}</p>
-          <a class="overview-order-link" href="#box-order" data-pick-tier="${escapeHtml(tier.id)}">Order this Mystery Box</a>
+          <div class="overview-actions"><a class="overview-order-link" href="#box-order" data-pick-tier="${escapeHtml(tier.id)}">Order this Mystery Box</a><a class="overview-page-link" href="products/${escapeHtml(tier.id)}.html">View details</a></div>
         </div>
       </article>
     `).join("");
@@ -445,7 +445,7 @@
           <div class="theme-icon">${icon}</div>
           <h3>${escapeHtml(theme.name)}</h3>
           <p>${escapeHtml(theme.blurb)}</p>
-          <a class="overview-order-link" href="#order" data-pick-theme="${escapeHtml(theme.id)}">Use this theme</a>
+          <div class="overview-actions"><a class="overview-order-link" href="#order" data-pick-theme="${escapeHtml(theme.id)}">Use this theme</a><a class="overview-page-link" href="themes/${escapeHtml(theme.id)}.html">Explore theme</a></div>
         </article>
       `;
     }).join("");
